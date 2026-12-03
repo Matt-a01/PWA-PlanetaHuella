@@ -12,6 +12,7 @@ export type OutboxOperationType =
   | 'UPDATE_PET'
   | 'DELETE_PET'
   | 'CREATE_TASK'
+  | 'UPDATE_TASK'
   | 'TOGGLE_TASK'
   | 'DELETE_TASK'
   | 'CREATE_MEDICAL'

@@ -14,8 +14,10 @@ import { Link, useParams } from 'react-router-dom';
 import PetAvatar from '../components/PetAvatar';
 import PetFormModal from '../components/PetFormModal';
 import TaskFormModal from '../components/TaskFormModal';
+import TaskClockBadge from '../components/TaskClockBadge';
 import MedicalRecordModal from '../components/MedicalRecordModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { formatearEdadMascota } from '../utils/petAgeUtils';
 import {
   usePetStore,
   type Task,
@@ -42,6 +44,7 @@ export default function PerfilMascota() {
   const [tabActiva, setTabActiva] = useState<'resumen' | 'salud' | 'cuidados'>('resumen');
   const [modalEditarMascota, setModalEditarMascota] = useState(false);
   const [modalNuevaTarea, setModalNuevaTarea] = useState(false);
+  const [tareaEditar, setTareaEditar] = useState<Task | null>(null);
   const [modalNuevoRegistro, setModalNuevoRegistro] = useState(false);
   const [tareaConfirmarEliminar, setTareaConfirmarEliminar] = useState<Task | null>(null);
   const [registroConfirmarEliminar, setRegistroConfirmarEliminar] =
@@ -119,7 +122,7 @@ export default function PerfilMascota() {
       <div className="bg-white rounded-t-3xl -mt-4 relative px-5 pt-5 pb-4 shadow-xs border-b border-gray-100">
         <h2 className="text-2xl font-bold text-gray-900">{mascota.name}</h2>
         <p className="text-sm text-gray-500">
-          {mascota.species} • {mascota.breed} • {mascota.age} {mascota.age === 1 ? 'año' : 'años'} • {mascota.gender}
+          {mascota.species} • {mascota.breed} • {formatearEdadMascota(mascota)} • {mascota.gender}
         </p>
         {mascota.characteristics && (
           <p className="text-xs text-green-800 bg-green-50 border border-green-100 inline-block px-3 py-1 rounded-full mt-2">
@@ -166,7 +169,10 @@ export default function PerfilMascota() {
               </div>
               <button
                 type="button"
-                onClick={() => setModalNuevaTarea(true)}
+                onClick={() => {
+                  setTareaEditar(null);
+                  setModalNuevaTarea(true);
+                }}
                 className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer"
               >
                 <Plus size={14} />
@@ -186,23 +192,34 @@ export default function PerfilMascota() {
                 {tareasMascota.map((t) => (
                   <div
                     key={t._id}
-                    className="flex items-center justify-between bg-gray-50 px-3 py-2.5 rounded-xl border border-gray-100"
+                    className="flex items-center justify-between gap-2 bg-gray-50 px-3 py-2.5 rounded-xl border border-gray-100"
                   >
-                    <label className="flex items-center gap-2.5 text-xs font-medium text-gray-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={t.isCompleted}
-                        onChange={() => toggleTarea(t._id, user?.id)}
-                        className="w-4 h-4 accent-green-700 rounded cursor-pointer"
-                      />
-                      <span className={t.isCompleted ? 'line-through text-gray-400' : ''}>
-                        {t.title}
-                      </span>
-                    </label>
+                    <div className="min-w-0 flex-1">
+                      <label className="flex items-center gap-2.5 text-xs font-medium text-gray-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={t.isCompleted}
+                          onChange={() => toggleTarea(t._id, user?.id)}
+                          className="w-4 h-4 accent-green-700 rounded cursor-pointer shrink-0"
+                        />
+                        <span className={t.isCompleted ? 'line-through text-gray-400' : ''}>
+                          {t.title}
+                        </span>
+                      </label>
+                      <div className="pl-6 mt-1">
+                        <TaskClockBadge
+                          tarea={t}
+                          onConfigurar={() => {
+                            setTareaEditar(t);
+                            setModalNuevaTarea(true);
+                          }}
+                        />
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setTareaConfirmarEliminar(t)}
-                      className="text-gray-400 hover:text-red-500 p-1 cursor-pointer"
+                      className="text-gray-400 hover:text-red-500 p-1 cursor-pointer shrink-0"
                     >
                       <Trash2 size={15} />
                     </button>
@@ -318,8 +335,12 @@ export default function PerfilMascota() {
 
       <TaskFormModal
         abierto={modalNuevaTarea}
-        onCerrar={() => setModalNuevaTarea(false)}
+        onCerrar={() => {
+          setModalNuevaTarea(false);
+          setTareaEditar(null);
+        }}
         mascota={mascota}
+        tareaEditar={tareaEditar}
       />
 
       <MedicalRecordModal

@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import BottomNav from './components/BottomNav';
 import NetworkStatusBanner from './components/NetworkStatusBanner';
 import ToastContainer from './components/ToastContainer';
+import TaskReminderWatcher from './components/TaskReminderWatcher';
 import ProtectedRoute from './components/ProtectedRoute';
 import PublicOnlyRoute from './components/PublicOnlyRoute';
 import Auth from './pages/Auth';
@@ -25,6 +26,7 @@ function MainLayout() {
     <div className="min-h-screen bg-[#F8FAFC] font-sans">
       <NetworkStatusBanner />
       <ToastContainer />
+      <TaskReminderWatcher />
       <Routes>
         {/* Rutas exclusivas para visitantes sin sesión activa */}
         <Route element={<PublicOnlyRoute />}>

@@ -25,6 +25,14 @@ import {
   actualizarContadorPendientes,
   registrarManejadorReconexion,
 } from '../services/syncManager';
+import { inferirEspecieRazaFrontend, type AgeMode } from '../utils/petAgeUtils';
+import {
+  calcularPrimerVencimiento,
+  calcularProximoVencimientoAlCompletar,
+  CONFIG_HORARIO_POR_DEFECTO,
+  type RepeatType,
+  type TaskScheduleConfig,
+} from '../utils/taskScheduleUtils';
 
 export interface Pet {
   _id: string;
@@ -32,6 +40,8 @@ export interface Pet {
   species: string;
   breed: string;
   age: number;
+  ageMonths?: number;
+  ageMode?: AgeMode;
   gender: string;
   characteristics?: string;
   imageUrl: string;
@@ -43,6 +53,13 @@ export interface Task {
   title: string;
   isCompleted: boolean;
   lastCompletedDate?: string | null;
+  lastCompletedAt?: string | null;
+  nextDueAt?: string | null;
+  repeatType?: RepeatType;
+  intervalHours?: number;
+  intervalMinutes?: number;
+  repeatEveryDays?: number;
+  scheduledTime?: string;
   iconType: string;
   petId: { _id: string; name: string } | string;
 }
@@ -59,6 +76,7 @@ export interface BreedItem {
   _id: string;
   name: string;
   category: 'Perros' | 'Gatos' | 'Otros';
+  species?: string;
   desc: string;
   img: string;
   bg?: string;
@@ -375,11 +393,15 @@ const normalizarListaRazas = (lista: any[]): BreedItem[] => {
       category = 'Otros';
     }
 
+    const nombreRaza = String(item.name || 'Mascota');
+    const descRaza = String(item.desc || item.description || 'Compañero leal y cariñoso');
+
     return {
       _id: String(item._id || `raza_${idx}`),
-      name: String(item.name || 'Mascota'),
+      name: nombreRaza,
       category,
-      desc: String(item.desc || item.description || 'Compañero leal y cariñoso'),
+      species: inferirEspecieRazaFrontend(category, item.species, nombreRaza, descRaza),
+      desc: descRaza,
       img: String(item.img ?? item.imageUrl ?? ''),
       bg: String(item.bg || 'bg-green-50'),
       suggestedTasks:
@@ -471,8 +493,20 @@ interface PetState {
   agregarMascota: (nueva: Omit<Pet, '_id'>, ownerId?: string, customTasks?: string[]) => Promise<void>;
   actualizarMascota: (id: string, datos: Omit<Pet, '_id'>, ownerId?: string) => Promise<void>;
   eliminarMascota: (id: string, ownerId?: string) => Promise<void>;
-  agregarTarea: (petId: string, petName: string, title: string, ownerId?: string) => Promise<void>;
+  agregarTarea: (
+    petId: string,
+    petName: string,
+    title: string,
+    ownerId?: string,
+    schedule?: Partial<TaskScheduleConfig>
+  ) => Promise<void>;
+  actualizarTarea: (
+    id: string,
+    datos: { title?: string } & Partial<TaskScheduleConfig>,
+    ownerId?: string
+  ) => Promise<void>;
   toggleTarea: (id: string, ownerId?: string) => Promise<void>;
+  reactivarTareaPorHorario: (id: string, ownerId?: string) => Promise<void>;
   eliminarTarea: (id: string, ownerId?: string) => Promise<void>;
   cargarRegistrosMedicos: (petId: string) => Promise<void>;
   agregarRegistroMedico: (petId: string, type: string, date: string, notes?: string) => Promise<void>;
@@ -494,14 +528,32 @@ const obtenerFechaHoyISO = (): string => {
 };
 
 const normalizarTareasPorDia = (lista: Task[], fechaHoy = obtenerFechaHoyISO()): Task[] =>
-  lista.map((tarea) =>
-    tarea.lastCompletedDate !== undefined
-      ? {
-          ...tarea,
-          isCompleted: tarea.lastCompletedDate === fechaHoy,
-        }
-      : tarea
-  );
+  lista.map((tarea) => {
+    const repeatType: RepeatType = tarea.repeatType || 'daily';
+    const intervalHours = typeof tarea.intervalHours === 'number' ? tarea.intervalHours : 8;
+    const intervalMinutes = typeof tarea.intervalMinutes === 'number' ? tarea.intervalMinutes : 0;
+    const repeatEveryDays = typeof tarea.repeatEveryDays === 'number' ? tarea.repeatEveryDays : 1;
+    const scheduledTime = tarea.scheduledTime || '08:00';
+
+    let completada = Boolean(tarea.isCompleted);
+    if (completada) {
+      if (tarea.nextDueAt && !Number.isNaN(Date.parse(tarea.nextDueAt))) {
+        completada = Date.parse(tarea.nextDueAt) > Date.now();
+      } else if (tarea.lastCompletedDate !== undefined) {
+        completada = tarea.lastCompletedDate === fechaHoy;
+      }
+    }
+
+    return {
+      ...tarea,
+      repeatType,
+      intervalHours,
+      intervalMinutes,
+      repeatEveryDays,
+      scheduledTime,
+      isCompleted: completada,
+    };
+  });
 
 const estaSinConexion = (): boolean =>
   typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -573,11 +625,11 @@ export const usePetStore = create<PetState>((set, get) => ({
       return porRaza.suggestedTasks;
     }
 
-    const porEspecie = catalogRazas.find(
-      (r) => r.name.toLowerCase().includes(species.toLowerCase())
+    const porEspecieExacta = catalogRazas.find(
+      (r) => (r.species || '').toLowerCase() === species.toLowerCase()
     );
-    if (porEspecie && porEspecie.suggestedTasks.length > 0) {
-      return porEspecie.suggestedTasks;
+    if (porEspecieExacta && porEspecieExacta.suggestedTasks.length > 0) {
+      return porEspecieExacta.suggestedTasks;
     }
 
     if (species === 'Gato') {
@@ -588,6 +640,12 @@ export const usePetStore = create<PetState>((set, get) => ({
     }
     if (species === 'Ave') {
       return ['Cambiar semillas y fruta', 'Lavar bebedero de agua', 'Limpiar bandeja de la jaula'];
+    }
+    if (species === 'Hámster' || species === 'Roedor') {
+      return ['Servir mezcla de semillas', 'Revisar bebedero de agua', 'Limpiar rincón húmedo del sustrato'];
+    }
+    if (species === 'Cuyo') {
+      return ['Heno fresco ilimitado', 'Verdura con Vitamina C', 'Renovar agua en bebedero'];
     }
     return ['Dar alimento balanceado', 'Renovar agua fresca', 'Paseo diario de 30 min', 'Cepillar pelaje'];
   },
@@ -674,6 +732,8 @@ export const usePetStore = create<PetState>((set, get) => ({
       species: nueva.species,
       breed: nueva.breed,
       age: nueva.age,
+      ageMonths: nueva.ageMonths ?? 0,
+      ageMode: nueva.ageMode ?? 'years_months',
       gender: nueva.gender,
       characteristics: nueva.characteristics ?? '',
       imageUrl: nueva.imageUrl ?? '',
@@ -689,6 +749,13 @@ export const usePetStore = create<PetState>((set, get) => ({
         title: titulo,
         isCompleted: false,
         lastCompletedDate: null,
+        lastCompletedAt: null,
+        nextDueAt: null,
+        repeatType: titulo.toLowerCase().includes('agua') ? 'hours' : 'daily',
+        intervalHours: 8,
+        intervalMinutes: 0,
+        repeatEveryDays: 1,
+        scheduledTime: '08:00',
         iconType: detectarIcono(titulo),
         petId: { _id: nuevoId, name: nueva.name },
       }));
@@ -744,6 +811,8 @@ export const usePetStore = create<PetState>((set, get) => ({
       species: datos.species,
       breed: datos.breed,
       age: datos.age,
+      ageMonths: datos.ageMonths ?? 0,
+      ageMode: datos.ageMode ?? 'years_months',
       gender: datos.gender,
       characteristics: datos.characteristics ?? '',
       imageUrl: datos.imageUrl ?? '',
@@ -843,14 +912,26 @@ export const usePetStore = create<PetState>((set, get) => ({
     }
   },
 
-  agregarTarea: async (petId, petName, title, ownerId) => {
+  agregarTarea: async (petId, petName, title, ownerId, schedule) => {
     const uid = obtenerUserIdActivo(ownerId);
     const claveTasks = uid ? `ph_tasks_${uid}` : null;
     const iconType = detectarIcono(title);
+    const cfg: TaskScheduleConfig = {
+      ...CONFIG_HORARIO_POR_DEFECTO,
+      ...schedule,
+    };
+    const nextDueAt = calcularPrimerVencimiento(cfg);
+
     const payload = {
       petId,
       title: title.trim(),
       iconType,
+      repeatType: cfg.repeatType,
+      intervalHours: cfg.intervalHours,
+      intervalMinutes: cfg.intervalMinutes,
+      repeatEveryDays: cfg.repeatEveryDays,
+      scheduledTime: cfg.scheduledTime,
+      nextDueAt,
     };
 
     const registrarTareaOffline = async () => {
@@ -861,6 +942,13 @@ export const usePetStore = create<PetState>((set, get) => ({
         title: title.trim(),
         isCompleted: false,
         lastCompletedDate: null,
+        lastCompletedAt: null,
+        nextDueAt,
+        repeatType: cfg.repeatType,
+        intervalHours: cfg.intervalHours,
+        intervalMinutes: cfg.intervalMinutes,
+        repeatEveryDays: cfg.repeatEveryDays,
+        scheduledTime: cfg.scheduledTime,
         iconType,
         petId: { _id: petId, name: petName },
       };
@@ -902,21 +990,127 @@ export const usePetStore = create<PetState>((set, get) => ({
     }
   },
 
+  actualizarTarea: async (id, datos, ownerId) => {
+    const uid = obtenerUserIdActivo(ownerId);
+    const claveTasks = uid ? `ph_tasks_${uid}` : null;
+    const tareaActual = get().tasks.find((t) => t._id === id);
+    if (!tareaActual) return;
+
+    const cfg: TaskScheduleConfig = {
+      repeatType: datos.repeatType ?? tareaActual.repeatType ?? 'daily',
+      intervalHours: datos.intervalHours ?? tareaActual.intervalHours ?? 8,
+      intervalMinutes: datos.intervalMinutes ?? tareaActual.intervalMinutes ?? 0,
+      repeatEveryDays: datos.repeatEveryDays ?? tareaActual.repeatEveryDays ?? 1,
+      scheduledTime: datos.scheduledTime ?? tareaActual.scheduledTime ?? '08:00',
+    };
+
+    const baseFecha = tareaActual.lastCompletedAt
+      ? new Date(tareaActual.lastCompletedAt)
+      : new Date();
+    const nuevoNextDueAt = tareaActual.isCompleted
+      ? calcularProximoVencimientoAlCompletar(cfg, baseFecha)
+      : calcularPrimerVencimiento(cfg);
+
+    const nuevoTitulo = datos.title !== undefined ? datos.title.trim() : tareaActual.title;
+    const nuevoIcono = datos.title !== undefined ? detectarIcono(nuevoTitulo) : tareaActual.iconType;
+
+    const payload = {
+      title: nuevoTitulo,
+      iconType: nuevoIcono,
+      repeatType: cfg.repeatType,
+      intervalHours: cfg.intervalHours,
+      intervalMinutes: cfg.intervalMinutes,
+      repeatEveryDays: cfg.repeatEveryDays,
+      scheduledTime: cfg.scheduledTime,
+      nextDueAt: nuevoNextDueAt,
+    };
+
+    const listaOpt = get().tasks.map((t) =>
+      t._id === id
+        ? {
+            ...t,
+            ...payload,
+          }
+        : t
+    );
+    set({ tasks: listaOpt });
+    if (claveTasks) guardarJSON(claveTasks, listaOpt);
+    if (uid) await guardarTasksOffline(uid, listaOpt);
+
+    const encolarUpdateOffline = async () => {
+      if (!uid || id.startsWith('temp_') || id.startsWith('t_')) return;
+      await encolarOperacionOutbox({
+        userId: uid,
+        type: 'UPDATE_TASK',
+        endpoint: `/tasks/${id}`,
+        method: 'PUT',
+        payload,
+      });
+      await actualizarContadorPendientes(uid);
+    };
+
+    if (estaSinConexion() && uid) {
+      await encolarUpdateOffline();
+      return;
+    }
+
+    try {
+      const data = await apiPut<{ ok: boolean; task: Task }>(`/tasks/${id}`, payload);
+      if (data.ok && data.task) {
+        const sincronizada = get().tasks.map((t) => (t._id === id ? data.task : t));
+        set({ tasks: sincronizada });
+        if (claveTasks) guardarJSON(claveTasks, sincronizada);
+        if (uid) await guardarTasksOffline(uid, sincronizada);
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.isNetworkError && uid) {
+        await encolarUpdateOffline();
+      }
+    }
+  },
+
   toggleTarea: async (id, ownerId) => {
     const uid = obtenerUserIdActivo(ownerId);
     const claveTasks = uid ? `ph_tasks_${uid}` : null;
     const estadoPrevio = get().tasks;
-    const fechaHoy = obtenerFechaHoyISO();
+    const tareaObjetivo = estadoPrevio.find((t) => t._id === id);
+    if (!tareaObjetivo) return;
 
-    const nuevaLista = estadoPrevio.map((t) => {
-      if (t._id !== id) return t;
-      const completadaAhora = !t.isCompleted;
-      return {
-        ...t,
-        isCompleted: completadaAhora,
-        lastCompletedDate: completadaAhora ? fechaHoy : null,
-      };
-    });
+    const fechaHoy = obtenerFechaHoyISO();
+    const ahora = new Date();
+    const completadaAhora = !tareaObjetivo.isCompleted;
+
+    const cfgActual: TaskScheduleConfig = {
+      repeatType: tareaObjetivo.repeatType || 'daily',
+      intervalHours: tareaObjetivo.intervalHours ?? 8,
+      intervalMinutes: tareaObjetivo.intervalMinutes ?? 0,
+      repeatEveryDays: tareaObjetivo.repeatEveryDays ?? 1,
+      scheduledTime: tareaObjetivo.scheduledTime || '08:00',
+    };
+
+    const nuevoLastCompletedAt = completadaAhora ? ahora.toISOString() : null;
+    const nuevoNextDueAt = completadaAhora
+      ? calcularProximoVencimientoAlCompletar(cfgActual, ahora)
+      : calcularPrimerVencimiento(cfgActual, ahora);
+
+    const payloadPatch = {
+      isCompleted: completadaAhora,
+      date: fechaHoy,
+      lastCompletedAt: nuevoLastCompletedAt,
+      nextDueAt: nuevoNextDueAt,
+    };
+
+    const nuevaLista = estadoPrevio.map((t) =>
+      t._id === id
+        ? {
+            ...t,
+            isCompleted: completadaAhora,
+            lastCompletedDate: completadaAhora ? fechaHoy : null,
+            lastCompletedAt: nuevoLastCompletedAt,
+            nextDueAt: nuevoNextDueAt,
+          }
+        : t
+    );
     set({ tasks: nuevaLista });
     if (claveTasks) guardarJSON(claveTasks, nuevaLista);
     if (uid) await guardarTasksOffline(uid, nuevaLista);
@@ -928,6 +1122,7 @@ export const usePetStore = create<PetState>((set, get) => ({
         type: 'TOGGLE_TASK',
         endpoint: `/tasks/${id}?date=${fechaHoy}`,
         method: 'PATCH',
+        payload: payloadPatch,
       });
       await actualizarContadorPendientes(uid);
     };
@@ -938,7 +1133,10 @@ export const usePetStore = create<PetState>((set, get) => ({
     }
 
     try {
-      const data = await apiPatch<{ ok: boolean; task: Task }>(`/tasks/${id}?date=${fechaHoy}`);
+      const data = await apiPatch<{ ok: boolean; task: Task }>(
+        `/tasks/${id}?date=${fechaHoy}`,
+        payloadPatch
+      );
       if (data.ok && data.task) {
         const sincronizada = get().tasks.map((t) => (t._id === id ? data.task : t));
         set({ tasks: sincronizada });
@@ -953,6 +1151,38 @@ export const usePetStore = create<PetState>((set, get) => ({
         if (claveTasks) guardarJSON(claveTasks, estadoPrevio);
         if (uid) await guardarTasksOffline(uid, estadoPrevio);
       }
+    }
+  },
+
+  reactivarTareaPorHorario: async (id, ownerId) => {
+    const uid = obtenerUserIdActivo(ownerId);
+    const claveTasks = uid ? `ph_tasks_${uid}` : null;
+    const fechaHoy = obtenerFechaHoyISO();
+
+    const nuevaLista = get().tasks.map((t) =>
+      t._id === id
+        ? {
+            ...t,
+            isCompleted: false,
+            lastCompletedDate: null,
+            nextDueAt: null,
+          }
+        : t
+    );
+    set({ tasks: nuevaLista });
+    if (claveTasks) guardarJSON(claveTasks, nuevaLista);
+    if (uid) await guardarTasksOffline(uid, nuevaLista);
+
+    if (estaSinConexion() || id.startsWith('temp_') || id.startsWith('t_')) return;
+
+    try {
+      await apiPatch<{ ok: boolean; task: Task }>(`/tasks/${id}?date=${fechaHoy}`, {
+        isCompleted: false,
+        date: fechaHoy,
+        nextDueAt: null,
+      });
+    } catch {
+      // Mantiene el estado reactivado localmente
     }
   },
 

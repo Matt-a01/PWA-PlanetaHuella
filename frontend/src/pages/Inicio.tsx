@@ -6,8 +6,9 @@ import TaskItem from '../components/TaskItem';
 import PetFormModal from '../components/PetFormModal';
 import PetDetailModal from '../components/PetDetailModal';
 import TaskFormModal from '../components/TaskFormModal';
+import { formatearEdadMascota } from '../utils/petAgeUtils';
 import { useAuthStore } from '../store/useAuthStore';
-import { usePetStore } from '../store/usePetStore';
+import { usePetStore, type Task } from '../store/usePetStore';
 
 export default function Inicio() {
   const user = useAuthStore((state) => state.user);
@@ -18,6 +19,7 @@ export default function Inicio() {
   const [mascotaModalId, setMascotaModalId] = useState<string | null>(null);
   const [modalAgregarMascota, setModalAgregarMascota] = useState(false);
   const [modalAgregarTarea, setModalAgregarTarea] = useState(false);
+  const [tareaEditar, setTareaEditar] = useState<Task | null>(null);
 
   useEffect(() => {
     cargarDatos(user?.id);
@@ -90,7 +92,7 @@ export default function Inicio() {
               name={pet.name}
               species={pet.species}
               breed={pet.breed}
-              age={`${pet.age} ${pet.age === 1 ? 'año' : 'años'}`}
+              age={formatearEdadMascota(pet)}
               imageUrl={pet.imageUrl}
               seleccionada={pet._id === idMascotaActiva}
               onClick={() => abrirFichaMascota(pet._id)}
@@ -128,7 +130,10 @@ export default function Inicio() {
           {mascotaActiva && (
             <button
               type="button"
-              onClick={() => setModalAgregarTarea(true)}
+              onClick={() => {
+                setTareaEditar(null);
+                setModalAgregarTarea(true);
+              }}
               className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-3.5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0"
             >
               <Plus size={14} />
@@ -178,7 +183,10 @@ export default function Inicio() {
               </p>
               <button
                 type="button"
-                onClick={() => setModalAgregarTarea(true)}
+                onClick={() => {
+                  setTareaEditar(null);
+                  setModalAgregarTarea(true);
+                }}
                 className="inline-flex items-center gap-1 bg-green-50 hover:bg-green-100 text-green-800 border border-green-200 px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer"
               >
                 <Plus size={14} />
@@ -191,12 +199,17 @@ export default function Inicio() {
               return (
                 <TaskItem
                   key={tarea._id}
+                  task={tarea}
                   taskName={tarea.title}
                   petName={mascotaActiva.name}
                   icon={icon}
                   iconBgColor={bg}
                   isCompleted={tarea.isCompleted}
                   onToggle={() => toggleTarea(tarea._id, user?.id)}
+                  onEditSchedule={() => {
+                    setTareaEditar(tarea);
+                    setModalAgregarTarea(true);
+                  }}
                   onDelete={() => eliminarTarea(tarea._id, user?.id)}
                 />
               );
@@ -219,11 +232,15 @@ export default function Inicio() {
         mascotaEditar={null}
       />
 
-      {/* Sub-ventana flotante para agregar tarea a la mascota seleccionada */}
+      {/* Sub-ventana flotante para agregar o programar tarea de la mascota seleccionada */}
       <TaskFormModal
         abierto={modalAgregarTarea}
-        onCerrar={() => setModalAgregarTarea(false)}
+        onCerrar={() => {
+          setModalAgregarTarea(false);
+          setTareaEditar(null);
+        }}
         mascota={mascotaActiva}
+        tareaEditar={tareaEditar}
       />
     </div>
   );
