@@ -3,7 +3,13 @@ import { Camera, Upload, Trash2, Plus, X } from 'lucide-react';
 import ModalVentana from './ModalVentana';
 import PetAvatar from './PetAvatar';
 import { comprimirImagenMultimedia } from '../utils/imageUtils';
-import { usePetStore, type Pet } from '../store/usePetStore';
+import {
+  ESPECIES_CATALOGO,
+  inferirEspecieRazaFrontend,
+  formatearEdadMascota,
+  type AgeMode,
+} from '../utils/petAgeUtils';
+import { usePetStore, type Pet, type BreedItem } from '../store/usePetStore';
 import { useAuthStore } from '../store/useAuthStore';
 
 interface PetFormModalProps {
@@ -20,7 +26,7 @@ export default function PetFormModal({ abierto, onCerrar, mascotaEditar }: PetFo
       abierto={abierto}
       onCerrar={onCerrar}
       titulo={mascotaEditar ? `Editar a ${mascotaEditar.name}` : 'Agregar mascota'}
-      subtitulo="Personaliza sus datos, foto e indicaciones de cuidado"
+      subtitulo="Personaliza su especie exacta, edad, foto e indicaciones"
     >
       <FormularioMascotaInterno
         key={mascotaEditar?._id || 'nueva_mascota'}
@@ -30,6 +36,16 @@ export default function PetFormModal({ abierto, onCerrar, mascotaEditar }: PetFo
     </ModalVentana>
   );
 }
+
+const obtenerRazasPorEspecie = (catalogo: BreedItem[], especieSeleccionada: string): BreedItem[] =>
+  catalogo.filter((r) => {
+    const espRaza =
+      r.species || inferirEspecieRazaFrontend(r.category, r.species, r.name, r.desc);
+    if (especieSeleccionada === 'Otro') {
+      return r.category === 'Otros';
+    }
+    return espRaza.toLowerCase() === especieSeleccionada.toLowerCase();
+  });
 
 function FormularioMascotaInterno({
   onCerrar,
@@ -49,13 +65,34 @@ function FormularioMascotaInterno({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const modoEdadInicial: AgeMode =
+    mascotaEditar?.ageMode === 'months_only' ||
+    (mascotaEditar !== null &&
+      mascotaEditar !== undefined &&
+      mascotaEditar.age === 0 &&
+      (mascotaEditar.ageMonths ?? 0) > 0)
+      ? 'months_only'
+      : 'years_months';
+
   const [name, setName] = useState(mascotaEditar?.name || '');
   const [species, setSpecies] = useState(mascotaEditar?.species || 'Perro');
   const [breed, setBreed] = useState(mascotaEditar?.breed || 'Golden Retriever');
-  const [age, setAge] = useState(mascotaEditar ? String(mascotaEditar.age) : '2');
+
+  // Estados de edad flexible: "Años y meses" o "Solo meses"
+  const [ageMode, setAgeMode] = useState<AgeMode>(modoEdadInicial);
+  const [ageYears, setAgeYears] = useState(
+    mascotaEditar ? String(mascotaEditar.age ?? 0) : '1'
+  );
+  const [ageMonths, setAgeMonths] = useState(() => {
+    if (!mascotaEditar) return '0';
+    if (modoEdadInicial === 'months_only' && mascotaEditar.age > 0) {
+      return String(mascotaEditar.age * 12 + (mascotaEditar.ageMonths ?? 0));
+    }
+    return String(mascotaEditar.ageMonths ?? 0);
+  });
+
   const [gender, setGender] = useState(mascotaEditar?.gender || 'Hembra');
   const [characteristics, setCharacteristics] = useState(mascotaEditar?.characteristics || '');
-  // Sin imagen genérica predeterminada: muestra silueta hasta que el usuario suba una foto
   const [imageUrl, setImageUrl] = useState(mascotaEditar?.imageUrl || '');
   const [nombreArchivo, setNombreArchivo] = useState('');
   const [errorImagen, setErrorImagen] = useState('');
@@ -69,24 +106,14 @@ function FormularioMascotaInterno({
     cargarCatalogo();
   }, [cargarCatalogo]);
 
-  const razasDisponibles = catalogRazas.filter((r) => {
-    if (species === 'Perro') return r.category === 'Perros';
-    if (species === 'Gato') return r.category === 'Gatos';
-    return r.category === 'Otros';
-  });
+  // Filtra estrictamente las razas/variedades que pertenecen a la especie elegida
+  const razasDisponibles = obtenerRazasPorEspecie(catalogRazas, species);
 
   const handleSpeciesChange = (nuevaEspecie: string) => {
     setSpecies(nuevaEspecie);
-    const candidatos = catalogRazas.filter((r) => {
-      if (nuevaEspecie === 'Perro') return r.category === 'Perros';
-      if (nuevaEspecie === 'Gato') return r.category === 'Gatos';
-      return r.category === 'Otros';
-    });
-    const coincidenciaDirecta = candidatos.find((r) =>
-      r.name.toLowerCase().includes(nuevaEspecie.toLowerCase().slice(0, 4))
-    );
-    const primeraRaza = coincidenciaDirecta || candidatos[0];
-    const nuevaRaza = primeraRaza ? primeraRaza.name : nuevaEspecie;
+    const candidatos = obtenerRazasPorEspecie(catalogRazas, nuevaEspecie);
+    const primeraRaza = candidatos[0];
+    const nuevaRaza = primeraRaza ? primeraRaza.name : `Otra variedad (${nuevaEspecie})`;
     setBreed(nuevaRaza);
     if (!mascotaEditar) {
       setTareasPersonalizadas(obtenerTareasSugeridas(nuevaEspecie, nuevaRaza));
@@ -98,6 +125,21 @@ function FormularioMascotaInterno({
     if (!mascotaEditar) {
       setTareasPersonalizadas(obtenerTareasSugeridas(species, nuevaRaza));
     }
+  };
+
+  const cambiarModoEdad = (nuevoModo: AgeMode) => {
+    if (nuevoModo === ageMode) return;
+    if (nuevoModo === 'months_only') {
+      const totalMeses =
+        Math.max(0, Number(ageYears) || 0) * 12 + Math.max(0, Number(ageMonths) || 0);
+      setAgeYears('0');
+      setAgeMonths(String(totalMeses > 0 ? totalMeses : 3));
+    } else {
+      const mesesActuales = Math.max(0, Number(ageMonths) || 0);
+      setAgeYears(String(Math.floor(mesesActuales / 12)));
+      setAgeMonths(String(mesesActuales % 12));
+    }
+    setAgeMode(nuevoModo);
   };
 
   const manejarSeleccionImagen = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -119,7 +161,6 @@ function FormularioMascotaInterno({
     }
   };
 
-  // Elimina la imagen actual dejando únicamente la silueta de la especie
   const quitarImagenSeleccionada = () => {
     setImageUrl('');
     setNombreArchivo('');
@@ -139,6 +180,19 @@ function FormularioMascotaInterno({
     setTareasPersonalizadas(tareasPersonalizadas.filter((_, i) => i !== idx));
   };
 
+  const aniosCalc =
+    ageMode === 'months_only' ? 0 : Math.min(50, Math.max(0, Math.floor(Number(ageYears) || 0)));
+  const mesesCalc =
+    ageMode === 'months_only'
+      ? Math.min(600, Math.max(0, Math.floor(Number(ageMonths) || 0)))
+      : Math.min(11, Math.max(0, Math.floor(Number(ageMonths) || 0)));
+
+  const textoVistaPreviaEdad = formatearEdadMascota({
+    age: aniosCalc,
+    ageMonths: mesesCalc,
+    ageMode,
+  });
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -148,10 +202,11 @@ function FormularioMascotaInterno({
       name: name.trim(),
       species,
       breed,
-      age: Number(age) || 0,
+      age: aniosCalc,
+      ageMonths: mesesCalc,
+      ageMode,
       gender,
       characteristics: characteristics.trim(),
-      // Si se eliminó o no se seleccionó imagen, se guarda cadena vacía para mostrar la silueta
       imageUrl: imageUrl.trim(),
     };
 
@@ -179,7 +234,8 @@ function FormularioMascotaInterno({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="relative w-28 h-28 rounded-full border-4 border-green-50 shadow-sm overflow-hidden cursor-pointer group"
+          className="relative w-24 h-24 rounded-full shadow-xs border-4 border-white cursor-pointer group"
+          title="Seleccionar foto desde tu dispositivo"
         >
           <PetAvatar
             imageUrl={imageUrl}
@@ -247,7 +303,7 @@ function FormularioMascotaInterno({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Especie</label>
             <select
@@ -255,25 +311,21 @@ function FormularioMascotaInterno({
               onChange={(e) => handleSpeciesChange(e.target.value)}
               className="w-full p-2.5 bg-gray-50 rounded-xl border border-gray-200 focus:border-green-600 focus:outline-none text-sm"
             >
-              <option value="Perro">Perro</option>
-              <option value="Gato">Gato</option>
-              <option value="Conejo">Conejo</option>
-              <option value="Ave">Ave doméstica / Ornamental</option>
-              <option value="Hámster">Hámster / Roedor</option>
-              <option value="Cuyo">Cuyo / Cobaya / Chinchilla</option>
-              <option value="Hurón">Hurón</option>
-              <option value="Tortuga">Tortuga</option>
-              <option value="Reptil">Reptil / Anfibio (Legal)</option>
-              <option value="Pez">Pez / Acuario</option>
-              <option value="Caballo">Caballo / Equino</option>
-              <option value="Granja">Animal de Granja / Traspatio</option>
-              <option value="Exótico">Exótico Legal (UMA / PIMVS)</option>
-              <option value="Otro">Otro animal doméstico</option>
+              {ESPECIES_CATALOGO.map((op) => (
+                <option key={op.value} value={op.value}>
+                  {op.label}
+                </option>
+              ))}
+              {!ESPECIES_CATALOGO.some((op) => op.value === species) && (
+                <option value={species}>{species}</option>
+              )}
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Raza o Tipo</label>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">
+              Raza o Variedad ({razasDisponibles.length})
+            </label>
             <select
               value={breed}
               onChange={(e) => handleBreedChange(e.target.value)}
@@ -284,46 +336,116 @@ function FormularioMascotaInterno({
                   {r.name}
                 </option>
               ))}
-              <option value="Mestizo">Mestizo / Otra</option>
+              {!razasDisponibles.some((r) => r.name === breed) && breed && (
+                <option value={breed}>{breed}</option>
+              )}
+              <option value={`Otra variedad (${species})`}>
+                Mestizo / Otra variedad de {species}
+              </option>
             </select>
           </div>
         </div>
 
-        <div className="flex gap-2.5">
-          <div className="w-28">
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Edad</label>
-            <div className="flex bg-gray-50 rounded-xl border border-gray-200 overflow-hidden">
-              <input
-                type="number"
-                min="0"
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                className="w-12 p-2.5 bg-transparent text-center focus:outline-none text-sm font-semibold"
-              />
-              <div className="flex items-center px-2 text-xs text-gray-500 border-l border-gray-200">
-                años
-              </div>
+        {/* Bloque de Edad flexible: Años y meses | Solo meses */}
+        <div className="bg-gray-50/80 border border-gray-200/80 rounded-2xl p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-gray-700">
+              Edad • <span className="text-green-700 font-bold">{textoVistaPreviaEdad}</span>
+            </label>
+            <div className="inline-flex bg-white p-0.5 rounded-full border border-gray-200">
+              <button
+                type="button"
+                onClick={() => cambiarModoEdad('years_months')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                  ageMode === 'years_months'
+                    ? 'bg-green-700 text-white'
+                    : 'text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                Años y meses
+              </button>
+              <button
+                type="button"
+                onClick={() => cambiarModoEdad('months_only')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                  ageMode === 'months_only'
+                    ? 'bg-green-700 text-white'
+                    : 'text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                Solo meses
+              </button>
             </div>
           </div>
 
-          <div className="flex-1">
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Sexo</label>
-            <div className="flex gap-2">
-              {(['Macho', 'Hembra'] as const).map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => setGender(g)}
-                  className={`flex-1 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                    gender === g
-                      ? 'bg-green-50 border-green-600 text-green-800'
-                      : 'border-gray-200 text-gray-500 bg-gray-50'
-                  }`}
-                >
-                  {g === 'Macho' ? '♂ Macho' : '♀ Hembra'}
-                </button>
-              ))}
+          {ageMode === 'years_months' ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex bg-white rounded-xl border border-gray-200 overflow-hidden focus-within:border-green-600">
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={ageYears}
+                  onChange={(e) => setAgeYears(e.target.value)}
+                  aria-label="Edad en años"
+                  className="w-full p-2 bg-transparent text-center focus:outline-none text-sm font-semibold"
+                />
+                <span className="flex items-center px-3 text-xs text-gray-500 bg-gray-50 border-l border-gray-200">
+                  años
+                </span>
+              </div>
+
+              <div className="flex bg-white rounded-xl border border-gray-200 overflow-hidden focus-within:border-green-600">
+                <input
+                  type="number"
+                  min="0"
+                  max="11"
+                  value={ageMonths}
+                  onChange={(e) => setAgeMonths(e.target.value)}
+                  aria-label="Meses adicionales"
+                  className="w-full p-2 bg-transparent text-center focus:outline-none text-sm font-semibold"
+                />
+                <span className="flex items-center px-3 text-xs text-gray-500 bg-gray-50 border-l border-gray-200">
+                  meses
+                </span>
+              </div>
             </div>
+          ) : (
+            <div className="flex bg-white rounded-xl border border-gray-200 overflow-hidden focus-within:border-green-600">
+              <input
+                type="number"
+                min="0"
+                max="120"
+                value={ageMonths}
+                onChange={(e) => setAgeMonths(e.target.value)}
+                aria-label="Edad total en meses"
+                className="w-full p-2 bg-transparent text-center focus:outline-none text-sm font-semibold"
+              />
+              <span className="flex items-center px-4 text-xs text-gray-500 bg-gray-50 border-l border-gray-200">
+                meses de edad
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Selector de Sexo */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">Sexo</label>
+          <div className="flex gap-2">
+            {(['Macho', 'Hembra'] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setGender(g)}
+                className={`flex-1 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  gender === g
+                    ? 'bg-green-50 border-green-600 text-green-800'
+                    : 'border-gray-200 text-gray-500 bg-gray-50'
+                }`}
+              >
+                {g === 'Macho' ? '♂ Macho' : '♀ Hembra'}
+              </button>
+            ))}
           </div>
         </div>
 

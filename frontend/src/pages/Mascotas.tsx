@@ -4,6 +4,7 @@ import PetAvatar from '../components/PetAvatar';
 import PetFormModal from '../components/PetFormModal';
 import PetDetailModal from '../components/PetDetailModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { formatearEdadMascota } from '../utils/petAgeUtils';
 import { usePetStore, type Pet } from '../store/usePetStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
@@ -101,7 +102,7 @@ export default function Mascotas() {
                     {pet.species} • {pet.breed}
                   </p>
                   <p className="text-[11px] text-green-700 font-medium mt-0.5">
-                    {pet.age} {pet.age === 1 ? 'año' : 'años'} • {pet.gender}
+                    {formatearEdadMascota(pet)} • {pet.gender}
                   </p>
                 </div>
               </div>
