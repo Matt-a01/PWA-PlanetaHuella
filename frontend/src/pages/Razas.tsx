@@ -14,6 +14,7 @@ import PetAvatar from '../components/PetAvatar';
 import ModalVentana from '../components/ModalVentana';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { comprimirImagenMultimedia } from '../utils/imageUtils';
+import { ESPECIES_CATALOGO, inferirEspecieRazaFrontend } from '../utils/petAgeUtils';
 import { usePetStore, type BreedItem } from '../store/usePetStore';
 import { useAuthStore, esUsuarioAdmin } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
@@ -31,6 +32,7 @@ export default function Razas() {
   const esAdmin = esUsuarioAdmin(user);
 
   const [categoria, setCategoria] = useState<'Perros' | 'Gatos' | 'Otros'>('Perros');
+  const [subEspecieFiltro, setSubEspecieFiltro] = useState<string>('Todos');
   const [busqueda, setBusqueda] = useState('');
   const [razaDetalle, setRazaDetalle] = useState<BreedItem | null>(null);
   const [razaConfirmarEliminar, setRazaConfirmarEliminar] = useState<BreedItem | null>(null);
@@ -41,6 +43,7 @@ export default function Razas() {
   const [modalAdminAbierto, setModalAdminAbierto] = useState(false);
   const [razaEditando, setRazaEditando] = useState<BreedItem | null>(null);
   const [catForm, setCatForm] = useState<'Perros' | 'Gatos' | 'Otros'>('Perros');
+  const [especieForm, setEspecieForm] = useState<string>('Perro');
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [nuevaDesc, setNuevaDesc] = useState('');
   const [nuevaImgBase64, setNuevaImgBase64] = useState('');
@@ -55,11 +58,15 @@ export default function Razas() {
     sincronizarRolDesdeBD();
   }, [cargarCatalogo, sincronizarRolDesdeBD]);
 
-  const razasFiltradas = catalogRazas.filter(
-    (r) =>
-      (r.category || 'Perros') === categoria &&
-      (r.name || '').toLowerCase().includes(busqueda.toLowerCase())
-  );
+  const razasFiltradas = catalogRazas.filter((r) => {
+    if ((r.category || 'Perros') !== categoria) return false;
+    if (categoria === 'Otros' && subEspecieFiltro !== 'Todos') {
+      const espItem =
+        r.species || inferirEspecieRazaFrontend(r.category, r.species, r.name, r.desc);
+      if (espItem !== subEspecieFiltro) return false;
+    }
+    return (r.name || '').toLowerCase().includes(busqueda.toLowerCase());
+  });
 
   const especieParaSilueta = (cat: 'Perros' | 'Gatos' | 'Otros', nombre?: string) => {
     if (cat === 'Perros') return 'Perro';
@@ -71,6 +78,15 @@ export default function Razas() {
   const abrirModalCrear = () => {
     setRazaEditando(null);
     setCatForm(categoria);
+    setEspecieForm(
+      categoria === 'Perros'
+        ? 'Perro'
+        : categoria === 'Gatos'
+          ? 'Gato'
+          : subEspecieFiltro !== 'Todos'
+            ? subEspecieFiltro
+            : 'Conejo'
+    );
     setNuevoNombre('');
     setNuevaDesc('');
     setNuevaImgBase64('');
@@ -84,6 +100,9 @@ export default function Razas() {
   const abrirModalEditar = (raza: BreedItem) => {
     setRazaEditando(raza);
     setCatForm(raza.category);
+    setEspecieForm(
+      raza.species || inferirEspecieRazaFrontend(raza.category, raza.species, raza.name, raza.desc)
+    );
     setNuevoNombre(raza.name);
     setNuevaDesc(raza.desc);
     setNuevaImgBase64(raza.img || '');
@@ -141,9 +160,13 @@ export default function Razas() {
     if (!nuevoNombre.trim() || !nuevaDesc.trim()) return;
 
     setGuardando(true);
+    const especieFinal =
+      catForm === 'Perros' ? 'Perro' : catForm === 'Gatos' ? 'Gato' : especieForm;
+
     const payload = {
       name: nuevoNombre.trim(),
       category: catForm,
+      species: especieFinal,
       desc: nuevaDesc.trim(),
       img: nuevaImgBase64,
       bg: 'bg-green-50',
@@ -198,12 +221,15 @@ export default function Razas() {
       </div>
 
       {/* Pestañas de categoría unificadas */}
-      <div className="flex gap-2 mb-4">
+      <div className="flex gap-2 mb-3">
         {(['Perros', 'Gatos', 'Otros'] as const).map((cat) => (
           <button
             key={cat}
             type="button"
-            onClick={() => setCategoria(cat)}
+            onClick={() => {
+              setCategoria(cat);
+              setSubEspecieFiltro('Todos');
+            }}
             className={`flex-1 font-semibold py-2.5 rounded-xl text-xs sm:text-sm transition-colors cursor-pointer ${
               categoria === cat
                 ? 'bg-green-700 text-white shadow-xs'
@@ -214,6 +240,31 @@ export default function Razas() {
           </button>
         ))}
       </div>
+
+      {/* Filtro rápido por especie específica dentro de "Otros animales" */}
+      {categoria === 'Otros' && (
+        <div className="flex gap-1.5 overflow-x-auto pb-2 mb-3">
+          {(['Todos', ...ESPECIES_CATALOGO.filter((e) => e.category === 'Otros').map((e) => e.value)]).map(
+            (esp) => {
+              const activo = subEspecieFiltro === esp;
+              return (
+                <button
+                  key={esp}
+                  type="button"
+                  onClick={() => setSubEspecieFiltro(esp)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
+                    activo
+                      ? 'bg-emerald-100 text-green-900 border-green-500'
+                      : 'bg-white text-gray-600 border-gray-200 hover:border-green-300'
+                  }`}
+                >
+                  {esp === 'Todos' ? 'Todas las especies' : esp}
+                </button>
+              );
+            }
+          )}
+        </div>
+      )}
 
       {/* Buscador disponible en todas las categorías */}
       <div className="relative mb-6">
@@ -414,7 +465,15 @@ export default function Razas() {
               <label className="block text-xs font-semibold text-gray-600 mb-1">Categoría</label>
               <select
                 value={catForm}
-                onChange={(e) => setCatForm(e.target.value as 'Perros' | 'Gatos' | 'Otros')}
+                onChange={(e) => {
+                  const nuevaCat = e.target.value as 'Perros' | 'Gatos' | 'Otros';
+                  setCatForm(nuevaCat);
+                  if (nuevaCat === 'Perros') setEspecieForm('Perro');
+                  else if (nuevaCat === 'Gatos') setEspecieForm('Gato');
+                  else if (especieForm === 'Perro' || especieForm === 'Gato') {
+                    setEspecieForm('Conejo');
+                  }
+                }}
                 className="w-full p-2.5 bg-gray-50 rounded-xl border border-gray-200 focus:border-green-600 focus:outline-none text-sm"
               >
                 <option value="Perros">Perros</option>
@@ -425,7 +484,7 @@ export default function Razas() {
 
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">
-                Nombre de raza / especie
+                Nombre de raza / variedad
               </label>
               <input
                 type="text"
@@ -437,6 +496,25 @@ export default function Razas() {
               />
             </div>
           </div>
+
+          {catForm === 'Otros' && (
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Especie específica a la que pertenece
+              </label>
+              <select
+                value={especieForm}
+                onChange={(e) => setEspecieForm(e.target.value)}
+                className="w-full p-2.5 bg-gray-50 rounded-xl border border-gray-200 focus:border-green-600 focus:outline-none text-sm"
+              >
+                {ESPECIES_CATALOGO.filter((e) => e.category === 'Otros').map((op) => (
+                  <option key={op.value} value={op.value}>
+                    {op.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">
