@@ -3,11 +3,130 @@ import { Breed, Tip } from '../models/Catalog.js';
 export interface RazaSemilla {
   name: string;
   category: 'Perros' | 'Gatos' | 'Otros';
+  species?: string;
   desc: string;
   img: string;
   bg?: string;
   suggestedTasks: string[];
 }
+
+// Clasifica cada raza/variedad en su especie exacta para evitar mezclar aves, hámsters, cuyos, reptiles, etc.
+export const inferirEspecieExacta = (
+  category: 'Perros' | 'Gatos' | 'Otros',
+  speciesExplicita?: string | null,
+  name = '',
+  desc = ''
+): string => {
+  const spLimpia = String(speciesExplicita || '').trim();
+  const especiesValidas = [
+    'Perro',
+    'Gato',
+    'Conejo',
+    'Ave',
+    'Hámster',
+    'Cuyo',
+    'Roedor',
+    'Hurón',
+    'Tortuga',
+    'Reptil',
+    'Pez',
+    'Caballo',
+    'Granja',
+    'Exótico',
+    'Otro',
+  ];
+  if (spLimpia && especiesValidas.includes(spLimpia)) {
+    return spLimpia;
+  }
+
+  if (category === 'Perros') return 'Perro';
+  if (category === 'Gatos') return 'Gato';
+
+  const n = name.toLowerCase();
+  const d = desc.toLowerCase();
+
+  if (n.includes('conejo')) return 'Conejo';
+  if (n.includes('cuyo') || n.includes('cobaya')) return 'Cuyo';
+  if (n.includes('hámster') || n.includes('hamster')) return 'Hámster';
+  if (n.includes('chinchilla') || n.includes('jerbo') || n.includes('rata') || n.includes('degú') || n.includes('degu')) {
+    return 'Roedor';
+  }
+  if (n.includes('hurón') || n.includes('huron')) return 'Hurón';
+  if (n.includes('tortuga')) return 'Tortuga';
+  if (n.includes('caballo') || n.includes('pony') || n.includes('burro') || n.includes('yegua')) {
+    return 'Caballo';
+  }
+  if (
+    n.includes('vaca') ||
+    n.includes('ganado') ||
+    n.includes('cabra') ||
+    n.includes('oveja') ||
+    n.includes('mini pig') ||
+    n.includes('cerdo') ||
+    n.includes('alpaca') ||
+    n.includes('llama') ||
+    n.includes('gallina') ||
+    n.includes('codorniz') ||
+    n.includes('pato') ||
+    n.includes('ganso') ||
+    n.includes('pavo') ||
+    n.includes('abeja')
+  ) {
+    return 'Granja';
+  }
+  if (
+    n.includes('canario') ||
+    n.includes('periquito') ||
+    n.includes('cacatúa') ||
+    n.includes('cacatua') ||
+    n.includes('ninfa') ||
+    n.includes('agapornis') ||
+    n.includes('diamante') ||
+    n.includes('conuro') ||
+    n.includes('loro') ||
+    n.includes('paloma') ||
+    n.startsWith('ave')
+  ) {
+    return 'Ave';
+  }
+  if (
+    n.includes('pez') ||
+    n.includes('peces') ||
+    n.includes('betta') ||
+    n.includes('goldfish') ||
+    n.includes('koi') ||
+    n.includes('guppy') ||
+    n.includes('camarón') ||
+    n.includes('camaron')
+  ) {
+    return 'Pez';
+  }
+  if (
+    n.includes('gecko') ||
+    n.includes('dragón') ||
+    n.includes('dragon') ||
+    n.includes('camaleón') ||
+    n.includes('camaleon') ||
+    n.includes('pitón') ||
+    n.includes('piton') ||
+    n.includes('serpiente') ||
+    n.includes('rana') ||
+    n.includes('ajolote') ||
+    n.includes('reptil')
+  ) {
+    return 'Reptil';
+  }
+  if (n.includes('erizo') || n.includes('petauro') || n.includes('tarántula') || n.includes('tarantula')) {
+    return 'Exótico';
+  }
+
+  if (d.includes('ave cantora') || d.includes('psitácido')) return 'Ave';
+  if (d.includes('granja') || d.includes('traspatio')) return 'Granja';
+  if (d.includes('reptil') || d.includes('anfibio')) return 'Reptil';
+  if (d.includes('acuario')) return 'Pez';
+
+  return 'Exótico';
+};
 
 export interface TipSemilla {
   title: string;
@@ -375,6 +494,22 @@ const CATALOGO_OTROS_ANIMALES: RazaSemilla[] = [
     suggestedTasks: ['Heno limpio en henera alta', 'Pimiento rojo o hoja verde', 'Peinar y recortar puntas de pelo', 'Agua fresca'],
   },
   {
+    name: 'Cuyo Teddy / Rex',
+    category: 'Otros',
+    desc: 'Cobaya de pelaje corto denso y esponjoso, sumamente dócil y cariñosa',
+    bg: 'bg-amber-50',
+    img: 'https://images.unsplash.com/photo-1548767797-d8c844163c4c?auto=format&fit=crop&w=300&q=80',
+    suggestedTasks: ['Heno fresco ilimitado', 'Ración diaria de Vitamina C', 'Agua limpia en bebedero', 'Cepillado suave semanal'],
+  },
+  {
+    name: 'Cuyo Coronet',
+    category: 'Otros',
+    desc: 'Cobaya de manto largo con una corona distintiva en la frente',
+    bg: 'bg-amber-50',
+    img: 'https://images.unsplash.com/photo-1548767797-d8c844163c4c?auto=format&fit=crop&w=300&q=80',
+    suggestedTasks: ['Heno limpio disponible 24/7', 'Verduras ricas en Vitamina C', 'Desenredar manto largo', 'Renovar agua fresca'],
+  },
+  {
     name: 'Hámster Sirio Dorado',
     category: 'Otros',
     desc: 'Solitario, nocturno, dócil y fácil de manipular',
@@ -399,6 +534,22 @@ const CATALOGO_OTROS_ANIMALES: RazaSemilla[] = [
     suggestedTasks: ['Mix de mijo y microsemillas', 'Agua limpia', 'Zona amplia de arena limpia', 'Verificar túneles y rueda'],
   },
   {
+    name: 'Hámster Enano de Campbell',
+    category: 'Otros',
+    desc: 'Activo y curioso; requiere dieta libre de azúcares y frutas dulces',
+    bg: 'bg-orange-50',
+    img: 'https://images.unsplash.com/photo-1425082661705-1834bfd09dca?auto=format&fit=crop&w=300&q=80',
+    suggestedTasks: ['Mix de semillas sin fruta azucarada', 'Agua limpia constante', 'Rueda continua segura', 'Baño de arena fina'],
+  },
+  {
+    name: 'Hámster Chino',
+    category: 'Otros',
+    desc: 'Esbelto, dócil y buen trepador de cuerpo alargado',
+    bg: 'bg-orange-50',
+    img: 'https://images.unsplash.com/photo-1425082661705-1834bfd09dca?auto=format&fit=crop&w=300&q=80',
+    suggestedTasks: ['Semillas variadas y proteína ocasional', 'Agua fresca', 'Puentes y ramas bajas para trepar', 'Higiene de sustrato'],
+  },
+  {
     name: 'Chinchilla Doméstica',
     category: 'Otros',
     desc: 'Roedor andino criado en cautiverio, ágil y de pelaje ultra denso',
@@ -407,12 +558,20 @@ const CATALOGO_OTROS_ANIMALES: RazaSemilla[] = [
     suggestedTasks: ['Heno de alfalfa/timothy y pellets', 'Baño de polvo volcánico seco', 'Agua fresca en botella', 'Controlar ambiente fresco (<22 °C)'],
   },
   {
-    name: 'Hurón Doméstico',
+    name: 'Hurón Sable Estándar',
     category: 'Otros',
-    desc: 'Mustélido doméstico juguetón, inteligente y muy sociable',
+    desc: 'Mustélido doméstico clásico de antifaz oscuro, juguetón y sociable',
     bg: 'bg-rose-50',
     img: 'https://images.unsplash.com/photo-1615087240969-eeff2fa558f2?auto=format&fit=crop&w=300&q=80',
     suggestedTasks: ['Alimento carnívoro estricto (alta proteína)', 'Agua fresca', '2 horas de juego supervisado', 'Limpiar esquinero y hamacas'],
+  },
+  {
+    name: 'Hurón Albino / Blanco',
+    category: 'Otros',
+    desc: 'Hurón doméstico de manto blanco cremoso, curioso y muy afectuoso',
+    bg: 'bg-rose-50',
+    img: 'https://images.unsplash.com/photo-1615087240969-eeff2fa558f2?auto=format&fit=crop&w=300&q=80',
+    suggestedTasks: ['Croqueta premium para hurón', 'Renovar agua limpia', 'Sesión de túneles y juegos', 'Higiene diaria de esquinero'],
   },
   {
     name: 'Jerbo de Mongolia',
@@ -840,6 +999,7 @@ export const razasSemilla: RazaSemilla[] = [
   ...CATALOGO_100_PERROS.map(([name, desc, imgKey, tareasKey]): RazaSemilla => ({
     name,
     category: 'Perros',
+    species: 'Perro',
     desc,
     img: IMG_PERRO[imgKey],
     bg: 'bg-green-50',
@@ -848,12 +1008,16 @@ export const razasSemilla: RazaSemilla[] = [
   ...CATALOGO_100_GATOS.map(([name, desc, imgKey, tareasKey]): RazaSemilla => ({
     name,
     category: 'Gatos',
+    species: 'Gato',
     desc,
     img: IMG_GATO[imgKey],
     bg: 'bg-green-50',
     suggestedTasks: TAREAS_GATO[tareasKey],
   })),
-  ...CATALOGO_OTROS_ANIMALES,
+  ...CATALOGO_OTROS_ANIMALES.map((item): RazaSemilla => ({
+    ...item,
+    species: inferirEspecieExacta(item.category, item.species, item.name, item.desc),
+  })),
 ];
 
 export const tipsSemilla: TipSemilla[] = [
@@ -1064,20 +1228,28 @@ export const sembrarCatalogoInicial = async (): Promise<void> => {
       await Breed.collection.dropIndex('slug_1').catch(() => {});
       await Tip.collection.dropIndex('slug_1').catch(() => {});
 
-      const [totalRazas, totalTips] = await Promise.all([
+      const [totalRazas, sinEspecie, totalTips] = await Promise.all([
         Breed.countDocuments(),
+        Breed.countDocuments({ $or: [{ species: { $exists: false } }, { species: '' }] }),
         Tip.countDocuments(),
       ]);
 
-      if (totalRazas < razasSemilla.length) {
+      if (totalRazas < razasSemilla.length || sinEspecie > 0) {
         await Breed.bulkWrite(
           razasSemilla.map((raza) => ({
             updateOne: {
               filter: { name: raza.name },
               update: {
+                $set: {
+                  species: raza.species ?? inferirEspecieExacta(raza.category, undefined, raza.name, raza.desc),
+                },
                 $setOnInsert: {
-                  ...raza,
+                  name: raza.name,
+                  category: raza.category,
+                  desc: raza.desc,
+                  img: raza.img,
                   bg: raza.bg ?? 'bg-green-50',
+                  suggestedTasks: raza.suggestedTasks,
                 },
               },
               upsert: true,

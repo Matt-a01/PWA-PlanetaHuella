@@ -1,6 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { Breed, Tip } from '../models/Catalog.js';
-import { sembrarCatalogoInicial } from '../seeds/catalog.seed.js';
+import { sembrarCatalogoInicial, inferirEspecieExacta } from '../seeds/catalog.seed.js';
 import { requireAuth, requireAdmin } from '../middlewares/auth.middleware.js';
 import {
   createBreedSchema,
@@ -12,7 +12,7 @@ import {
 
 const router = express.Router();
 
-// Normaliza cualquier documento de raza en MongoDB para garantizar compatibilidad en todos los roles
+// Normaliza cualquier documento de raza en MongoDB incluyendo su especie exacta
 const normalizarRaza = (doc: any) => {
   const especieTexto = String(doc.category || doc.species || '').toLowerCase();
   let category: 'Perros' | 'Gatos' | 'Otros' = 'Perros';
@@ -24,10 +24,18 @@ const normalizarRaza = (doc: any) => {
     category = 'Otros';
   }
 
+  const species = inferirEspecieExacta(
+    category,
+    doc.species,
+    String(doc.name || ''),
+    String(doc.desc || doc.description || '')
+  );
+
   return {
     _id: doc._id,
     name: doc.name || 'Mascota',
     category,
+    species,
     desc: doc.desc || doc.description || 'Compañero leal y cariñoso',
     img: doc.img ?? doc.imageUrl ?? '',
     bg: doc.bg || 'bg-green-50',
@@ -48,7 +56,7 @@ const normalizarTip = (doc: any) => ({
   iconType: doc.iconType || 'footprints',
 });
 
-// GET /api/catalog/razas - Público: obtiene todas las razas y animales desde MongoDB
+// GET /api/catalog/razas - Público: obtiene todas las razas y animales desde MongoDB con especie exacta
 router.get('/razas', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     let items = await Breed.find().sort({ createdAt: 1 });
@@ -69,11 +77,16 @@ router.post(
   requireAdmin,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { name, category, desc, img, bg, suggestedTasks } = createBreedSchema.parse(req.body);
+      const { name, category, species, desc, img, bg, suggestedTasks } = createBreedSchema.parse(
+        req.body
+      );
+
+      const especieResuelta = inferirEspecieExacta(category, species, name, desc);
 
       const nuevaRaza = await Breed.create({
         name,
         category,
+        species: especieResuelta,
         desc,
         img,
         bg: bg || 'bg-green-50',
@@ -112,6 +125,15 @@ router.put(
       if (datos.img !== undefined) raza.img = datos.img;
       if (datos.bg !== undefined) raza.bg = datos.bg;
       if (datos.suggestedTasks !== undefined) raza.suggestedTasks = datos.suggestedTasks;
+
+      if (datos.species !== undefined || datos.category !== undefined || datos.name !== undefined) {
+        raza.species = inferirEspecieExacta(
+          (raza.category as 'Perros' | 'Gatos' | 'Otros') || 'Otros',
+          datos.species ?? raza.species,
+          raza.name,
+          raza.desc
+        );
+      }
 
       await raza.save();
       res.json({ ok: true, item: normalizarRaza(raza) });

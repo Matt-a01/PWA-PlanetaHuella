@@ -12,7 +12,12 @@ const textoSaneado = (campo: string, minLen: number, maxLen: number) =>
     .pipe(
       z
         .string()
-        .min(minLen, minLen === 1 ? `El campo ${campo} es obligatorio.` : `El campo ${campo} debe tener al menos ${minLen} caracteres.`)
+        .min(
+          minLen,
+          minLen === 1
+            ? `El campo ${campo} es obligatorio.`
+            : `El campo ${campo} debe tener al menos ${minLen} caracteres.`
+        )
         .max(maxLen, `El campo ${campo} no puede exceder ${maxLen} caracteres.`)
     );
 
@@ -41,22 +46,40 @@ export const objectIdSchema = z
   .trim()
   .regex(/^[0-9a-fA-F]{24}$/, 'El identificador proporcionado no es válido.');
 
-// Edad numérica segura entre 0 y 50 años (rechaza objetos/arreglos para evitar inyección NoSQL)
+// Edad en años (0..50) permitiendo 0 cuando la edad se expresa en meses
 const edadMascotaSchema = z
   .union([
-    z.number({ error: 'La edad debe ser un valor numérico.' }),
+    z.number({ error: 'Los años deben ser un valor numérico.' }),
     z
-      .string({ error: 'La edad debe ser un valor numérico.' })
+      .string({ error: 'Los años deben ser un valor numérico.' })
       .trim()
-      .min(1, 'La edad de la mascota es obligatoria.'),
+      .min(1, 'La edad en años de la mascota es obligatoria.'),
   ])
   .transform((val) => (typeof val === 'number' ? val : Number(val)))
   .pipe(
     z
       .number({ error: 'La edad debe ser un número válido.' })
       .finite('La edad debe ser un número válido.')
-      .min(0, 'La edad de la mascota no puede ser menor a 0 años.')
+      .min(0, 'La edad en años no puede ser menor a 0.')
       .max(50, 'La edad de la mascota no puede superar los 50 años.')
+  );
+
+// Meses de edad (0..600) para cachorros o combinación de años + meses
+const mesesMascotaSchema = z
+  .union([
+    z.number({ error: 'Los meses deben ser un valor numérico.' }),
+    z.string({ error: 'Los meses deben ser un valor numérico.' }).trim(),
+  ])
+  .transform((val) => {
+    if (typeof val === 'number') return Math.floor(val);
+    return val === '' ? 0 : Math.floor(Number(val));
+  })
+  .pipe(
+    z
+      .number({ error: 'Los meses deben ser un número válido.' })
+      .int('Los meses deben ser un número entero.')
+      .min(0, 'Los meses no pueden ser negativos.')
+      .max(600, 'Los meses no pueden superar 600.')
   );
 
 // ==================== AUTENTICACIÓN ====================
@@ -134,11 +157,17 @@ export const oauthLoginSchema = z.object({
 
 // ==================== MASCOTAS ====================
 
+export const ageModeSchema = z.enum(['years_months', 'months_only'], {
+  error: 'El modo de edad debe ser years_months o months_only.',
+});
+
 export const createPetSchema = z.object({
   name: textoSaneado('nombre', 1, 80),
   species: textoSaneado('especie', 1, 40),
   breed: textoSaneado('raza', 1, 80),
   age: edadMascotaSchema,
+  ageMonths: mesesMascotaSchema.optional().default(0),
+  ageMode: ageModeSchema.optional().default('years_months'),
   gender: textoSaneado('sexo', 1, 30),
   characteristics: textoOpcionalSaneado('indicaciones', 600).optional().default(''),
   imageUrl: imagenSeguraSchema.optional().default(''),
@@ -154,6 +183,8 @@ export const updatePetSchema = z
     species: textoSaneado('especie', 1, 40).optional(),
     breed: textoSaneado('raza', 1, 80).optional(),
     age: edadMascotaSchema.optional(),
+    ageMonths: mesesMascotaSchema.optional(),
+    ageMode: ageModeSchema.optional(),
     gender: textoSaneado('sexo', 1, 30).optional(),
     characteristics: textoOpcionalSaneado('indicaciones', 600).optional(),
     imageUrl: imagenSeguraSchema.optional(),
@@ -162,12 +193,62 @@ export const updatePetSchema = z
     message: 'Debes proporcionar al menos un dato para actualizar la mascota.',
   });
 
-// ==================== TAREAS ====================
+// ==================== TAREAS Y PROGRAMACIÓN ====================
+
+export const repeatTypeSchema = z.enum(
+  ['hours', 'daily', 'weekly', 'monthly', 'custom_days'],
+  {
+    error: 'El tipo de repetición no es válido.',
+  }
+);
+
+const horaProgramadaSchema = z
+  .string({ error: 'La hora programada debe ser texto.' })
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'La hora debe tener el formato HH:MM (24 horas).');
+
+const fechaIsoOpcionalSchema = z
+  .union([
+    z
+      .string()
+      .trim()
+      .refine((val) => !Number.isNaN(Date.parse(val)), 'Marca de fecha/hora inválida.'),
+    z.null(),
+  ])
+  .optional();
 
 export const createTaskSchema = z.object({
   title: textoSaneado('título de la tarea', 1, 140),
   petId: objectIdSchema,
   iconType: textoOpcionalSaneado('icono', 40).optional(),
+  repeatType: repeatTypeSchema.optional().default('daily'),
+  intervalHours: z.coerce.number().int().min(0).max(168).optional().default(8),
+  intervalMinutes: z.coerce.number().int().min(0).max(59).optional().default(0),
+  repeatEveryDays: z.coerce.number().int().min(1).max(365).optional().default(1),
+  scheduledTime: horaProgramadaSchema.optional().default('08:00'),
+  nextDueAt: fechaIsoOpcionalSchema,
+});
+
+export const updateTaskSchema = z
+  .object({
+    title: textoSaneado('título de la tarea', 1, 140).optional(),
+    iconType: textoOpcionalSaneado('icono', 40).optional(),
+    repeatType: repeatTypeSchema.optional(),
+    intervalHours: z.coerce.number().int().min(0).max(168).optional(),
+    intervalMinutes: z.coerce.number().int().min(0).max(59).optional(),
+    repeatEveryDays: z.coerce.number().int().min(1).max(365).optional(),
+    scheduledTime: horaProgramadaSchema.optional(),
+    nextDueAt: fechaIsoOpcionalSchema,
+  })
+  .refine((data) => Object.values(data).some((val) => val !== undefined), {
+    message: 'Debes proporcionar al menos un campo para actualizar la tarea.',
+  });
+
+export const toggleTaskSchema = z.object({
+  isCompleted: z.boolean().optional(),
+  date: z.string().trim().max(20).optional(),
+  lastCompletedAt: fechaIsoOpcionalSchema,
+  nextDueAt: fechaIsoOpcionalSchema,
 });
 
 // ==================== HISTORIAL MÉDICO ====================
@@ -192,6 +273,7 @@ export const breedCategorySchema = z.enum(['Perros', 'Gatos', 'Otros'], {
 export const createBreedSchema = z.object({
   name: textoSaneado('nombre de la raza', 1, 80),
   category: breedCategorySchema,
+  species: textoOpcionalSaneado('especie', 50).optional(),
   desc: textoSaneado('descripción', 1, 400),
   img: imagenSeguraSchema.optional().default(''),
   bg: textoOpcionalSaneado('color de fondo', 60).optional().default('bg-green-50'),
@@ -205,6 +287,7 @@ export const updateBreedSchema = z
   .object({
     name: textoSaneado('nombre de la raza', 1, 80).optional(),
     category: breedCategorySchema.optional(),
+    species: textoOpcionalSaneado('especie', 50).optional(),
     desc: textoSaneado('descripción', 1, 400).optional(),
     img: imagenSeguraSchema.optional(),
     bg: textoOpcionalSaneado('color de fondo', 60).optional(),

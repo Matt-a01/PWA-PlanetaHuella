@@ -31,6 +31,25 @@ const elegirIconoTarea = (titulo: string): string => {
   return 'bone';
 };
 
+// Hora predeterminada inteligente según el tipo de tarea inicial
+const horaInicialSugerida = (titulo: string, idx: number): string => {
+  const t = titulo.toLowerCase();
+  if (t.includes('alimento') || t.includes('comida') || t.includes('ración') || t.includes('heno') || t.includes('semilla')) {
+    return '08:00';
+  }
+  if (t.includes('agua') || t.includes('bebedero')) {
+    return '09:00';
+  }
+  if (t.includes('paseo') || t.includes('caminata') || t.includes('ejercicio') || t.includes('juego')) {
+    return '17:30';
+  }
+  if (t.includes('cepillar') || t.includes('limpiar') || t.includes('arenero') || t.includes('jaula')) {
+    return '20:00';
+  }
+  const horas = ['08:30', '12:00', '17:00', '20:00'];
+  return horas[idx % horas.length] ?? '09:00';
+};
+
 // Tareas predeterminadas de respaldo según la especie si no se especificaron tareas personalizadas
 const tareasPorEspecie = (species: string): string[] => {
   if (species === 'Gato') {
@@ -42,10 +61,16 @@ const tareasPorEspecie = (species: string): string[] => {
   if (species === 'Ave') {
     return ['Cambiar semillas y fruta', 'Lavar bebedero de agua', 'Limpiar bandeja de la jaula'];
   }
+  if (species === 'Hámster' || species === 'Roedor') {
+    return ['Servir mezcla de semillas', 'Revisar bebedero de agua', 'Limpiar rincón húmedo del sustrato'];
+  }
+  if (species === 'Cuyo') {
+    return ['Heno fresco ilimitado', 'Verdura con Vitamina C', 'Renovar agua en bebedero'];
+  }
   return ['Dar alimento balanceado', 'Renovar agua fresca', 'Paseo diario de 30 min', 'Cepillar pelaje'];
 };
 
-// GET /api/pets - Obtiene únicamente las mascotas registradas por el usuario autenticado (ignora ownerId externo)
+// GET /api/pets - Obtiene únicamente las mascotas registradas por el usuario autenticado
 router.get('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const pets = await Pet.find({ ownerId: req.user!.id }).sort({ createdAt: -1 });
@@ -87,7 +112,7 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction): Prom
   }
 });
 
-// POST /api/pets - Registra una mascota asociada estrictamente al usuario del token JWT
+// POST /api/pets - Registra una mascota con soporte de años/meses o solo meses
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const {
@@ -95,6 +120,8 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       species,
       breed,
       age,
+      ageMonths,
+      ageMode,
       gender,
       characteristics,
       imageUrl,
@@ -106,6 +133,8 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       species,
       breed,
       age,
+      ageMonths,
+      ageMode,
       gender,
       characteristics,
       imageUrl,
@@ -126,13 +155,23 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
     }
 
     if (listaTitulos.length > 0) {
-      const documentosTareas = listaTitulos.map((titulo) => ({
-        title: titulo.trim(),
-        iconType: elegirIconoTarea(titulo),
-        isCompleted: false,
-        lastCompletedDate: null,
-        petId: nuevaMascota._id,
-      }));
+      const documentosTareas = listaTitulos.map((titulo, idx) => {
+        const esAgua = titulo.toLowerCase().includes('agua');
+        return {
+          title: titulo.trim(),
+          iconType: elegirIconoTarea(titulo),
+          isCompleted: false,
+          lastCompletedDate: null,
+          lastCompletedAt: null,
+          nextDueAt: null,
+          repeatType: esAgua ? 'hours' : 'daily',
+          intervalHours: esAgua ? 8 : 8,
+          intervalMinutes: 0,
+          repeatEveryDays: 1,
+          scheduledTime: horaInicialSugerida(titulo, idx),
+          petId: nuevaMascota._id,
+        };
+      });
       await Task.insertMany(documentosTareas);
     }
 
@@ -170,6 +209,8 @@ router.put('/:id', async (req: Request, res: Response, next: NextFunction): Prom
     if (datos.species !== undefined) mascotaExistente.species = datos.species;
     if (datos.breed !== undefined) mascotaExistente.breed = datos.breed;
     if (datos.age !== undefined) mascotaExistente.age = datos.age;
+    if (datos.ageMonths !== undefined) mascotaExistente.ageMonths = datos.ageMonths;
+    if (datos.ageMode !== undefined) mascotaExistente.ageMode = datos.ageMode;
     if (datos.gender !== undefined) mascotaExistente.gender = datos.gender;
     if (datos.characteristics !== undefined) {
       mascotaExistente.characteristics = datos.characteristics;
